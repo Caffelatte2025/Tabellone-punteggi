@@ -1,0 +1,36 @@
+name: Compila Assistente IA per Revit
+
+on:
+  push:
+    paths:
+      - "RevitAssistente/**"
+      - ".github/workflows/revit-assistente.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Compila
+        run: dotnet build RevitAssistente/RevitAssistente.csproj -c Release
+
+      - name: Prepara pacchetto
+        shell: pwsh
+        run: |
+          $out = "pacchetto"
+          New-Item -ItemType Directory -Force "$out/RevitAssistente" | Out-Null
+          Copy-Item -Recurse "RevitAssistente/bin/Release/net8.0-windows/*" "$out/RevitAssistente/"
+          Copy-Item "RevitAssistente/RevitAssistente.addin" "$out/"
+          Copy-Item "RevitAssistente/installa.bat" "$out/"
+          Copy-Item "RevitAssistente/README.md" "$out/LEGGIMI.md"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AssistenteIA-Revit2026
+          path: pacchetto/

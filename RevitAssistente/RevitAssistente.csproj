@@ -25,7 +25,7 @@
   </ItemGroup>
 
   <!-- Dopo la compilazione copia add-in e manifest nella cartella Addins di Revit 2026 -->
-  <Target Name="CopiaInRevit" AfterTargets="Build" Condition="'$(OS)' == 'Windows_NT'">
+  <Target Name="CopiaInRevit" AfterTargets="Build" Condition="'$(OS)' == 'Windows_NT' And '$(CI)' != 'true'">
     <PropertyGroup>
       <CartellaAddins>$(AppData)\Autodesk\Revit\Addins\2026</CartellaAddins>
     </PropertyGroup>
