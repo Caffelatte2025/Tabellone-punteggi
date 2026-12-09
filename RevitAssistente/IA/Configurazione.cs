@@ -4,14 +4,29 @@ namespace RevitAssistente.IA;
 
 /// <summary>
 /// Impostazioni lette da %AppData%\RevitAssistente\config.json, ad esempio:
-/// { "api_key": "sk-ant-...", "modello": "claude-opus-5-5", "conferma_automatica": false }
-/// In alternativa la chiave può stare nella variabile d'ambiente ANTHROPIC_API_KEY.
+/// {
+///   "motore": "gemini",
+///   "gemini_api_key": "...",  "modello_gemini": "gemini-2.5-flash",
+///   "api_key": "sk-ant-...",  "modello": "claude-opus-5-5",
+///   "conferma_automatica": false
+/// }
+/// Le chiavi possono stare anche nelle variabili d'ambiente GEMINI_API_KEY e ANTHROPIC_API_KEY.
 /// </summary>
 public class Configurazione
 {
+    /// <summary>"gemini" oppure "claude".</summary>
+    public string Motore { get; set; } = "gemini";
+
     public string? ApiKey { get; set; }
     public string Modello { get; set; } = "claude-opus-5-5";
+
+    public string? GeminiApiKey { get; set; }
+    public string ModelloGemini { get; set; } = "gemini-2.5-flash";
+
     public bool ConfermaAutomatica { get; set; }
+
+    public bool UsaGemini => !string.Equals(Motore, "claude", StringComparison.OrdinalIgnoreCase);
+    public string? ChiaveAttiva => UsaGemini ? GeminiApiKey : ApiKey;
 
     public static string Cartella =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RevitAssistente");
@@ -23,14 +38,21 @@ public class Configurazione
         var c = new Configurazione();
         if (File.Exists(Percorso))
         {
-            using var json = JsonDocument.Parse(File.ReadAllText(Percorso));
+            using var json = JsonDocument.Parse(File.ReadAllText(Percorso),
+                new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
             var r = json.RootElement;
-            if (r.TryGetProperty("api_key", out var k)) c.ApiKey = k.GetString();
-            if (r.TryGetProperty("modello", out var m) && m.GetString() is { Length: > 0 } mod) c.Modello = mod;
+            string? Leggi(string chiave) =>
+                r.TryGetProperty(chiave, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } s ? s.Trim() : null;
+
+            c.Motore = Leggi("motore") ?? c.Motore;
+            c.ApiKey = Leggi("api_key");
+            c.Modello = Leggi("modello") ?? c.Modello;
+            c.GeminiApiKey = Leggi("gemini_api_key");
+            c.ModelloGemini = Leggi("modello_gemini") ?? c.ModelloGemini;
             if (r.TryGetProperty("conferma_automatica", out var a)) c.ConfermaAutomatica = a.ValueKind == JsonValueKind.True;
         }
-        if (string.IsNullOrWhiteSpace(c.ApiKey))
-            c.ApiKey = Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY");
+        c.ApiKey ??= Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY");
+        c.GeminiApiKey ??= Environment.GetEnvironmentVariable("GEMINI_API_KEY");
         return c;
     }
 
@@ -39,7 +61,18 @@ public class Configurazione
     {
         if (File.Exists(Percorso)) return;
         Directory.CreateDirectory(Cartella);
-        File.WriteAllText(Percorso,
-            "{\n  \"api_key\": \"\",\n  \"modello\": \"claude-opus-5-5\",\n  \"conferma_automatica\": false\n}\n");
+        File.WriteAllText(Percorso, """
+            {
+              "motore": "gemini",
+
+              "gemini_api_key": "",
+              "modello_gemini": "gemini-2.5-flash",
+
+              "api_key": "",
+              "modello": "claude-opus-5-5",
+
+              "conferma_automatica": false
+            }
+            """);
     }
 }

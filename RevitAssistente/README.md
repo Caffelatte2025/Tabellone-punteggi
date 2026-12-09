@@ -1,6 +1,6 @@
 # Assistente IA per Revit 2026
 
-Plugin per Revit 2026 con una chat (pannello agganciabile) collegata a Claude. Gli chiedi le cose a parole e lui le fa nel modello: abachi, filtri, tavole, materiali, parametri condivisi, compilazione dei parametri, computo e modellazione di base.
+Plugin per Revit 2026 con una chat (pannello agganciabile) collegata a un motore di IA (Gemini, con livello gratuito, oppure Claude). Gli chiedi le cose a parole e lui le fa nel modello: abachi, filtri, tavole, materiali, parametri condivisi, compilazione dei parametri, computo e modellazione di base.
 
 Ogni modifica al modello:
 - viene **mostrata prima** in una finestra di conferma, con il numero di elementi coinvolti;
@@ -20,39 +20,52 @@ Ogni modifica al modello:
 
 ## Installazione
 
-1. **Strumenti per compilare** (una volta sola): installa [Visual Studio 2022 Community](https://visualstudio.microsoft.com/it/) con il carico di lavoro "Sviluppo per desktop .NET", oppure solo il [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0).
-2. **Compila**: apri un prompt nella cartella `RevitAssistente` e lancia:
-   ```
-   dotnet build -c Release
-   ```
-   Alla fine della compilazione il plugin viene copiato da solo in `%AppData%\Autodesk\Revit\Addins\2026`.
-3. **Chiave API**: crea una chiave su [console.anthropic.com](https://console.anthropic.com) → API Keys. Al primo messaggio il plugin crea il file `%AppData%\RevitAssistente\config.json`: incolla la chiave in `"api_key"`. In alternativa puoi impostare la variabile d'ambiente `ANTHROPIC_API_KEY`.
-4. **Avvia Revit 2026**: compare la scheda **Assistente IA**, col pulsante che apre la chat.
+**Senza compilare (consigliato):** scarica lo ZIP `AssistenteIA-Revit2026` dall'ultima compilazione riuscita in GitHub → Actions → "Compila Assistente IA per Revit". Chiudi Revit, estrai lo ZIP e fai doppio clic su `installa.bat`.
 
-### config.json
+**Compilando da te:** con il [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) installato, lancia `dotnet build -c Release` nella cartella `RevitAssistente`: il plugin viene copiato da solo in `%AppData%\Autodesk\Revit\Addins\2026`.
+
+Poi apri Revit 2026: compare la scheda **Assistente IA**. Al primo messaggio la chat ti dice dove mettere la chiave.
+
+## Motore di IA e chiave API
+
+Puoi scegliere fra due motori nel file `%AppData%\RevitAssistente\config.json`, che viene creato al primo messaggio:
+
+| Motore | Chiave | Costo | Note |
+|---|---|---|---|
+| **Gemini** (Google), predefinito | [aistudio.google.com](https://aistudio.google.com) → *Get API key* | Livello gratuito, con limiti di richieste al minuto e al giorno | Sul livello gratuito Google può usare le richieste per migliorare i suoi prodotti: valuta tu se va bene per i dati dei tuoi progetti. |
+| **Claude** (Anthropic) | [console.anthropic.com](https://console.anthropic.com) → API Keys | A consumo: da pochi centesimi a qualche decina di centesimi per richiesta | |
 
 ```json
 {
-  "api_key": "sk-ant-...",
+  "motore": "gemini",
+
+  "gemini_api_key": "LA-TUA-CHIAVE-GEMINI",
+  "modello_gemini": "gemini-2.5-flash",
+
+  "api_key": "",
   "modello": "claude-opus-5-5",
+
   "conferma_automatica": false
 }
 ```
 
-- `modello`: `claude-opus-5-5` è il più capace. `claude-sonnet-5-5` costa circa la metà: provalo per i lavori di routine e tieni quello che rende meglio.
+- Per passare a Claude metti `"motore": "claude"`, compila `"api_key"` e premi **Nuova chat**: non serve riavviare Revit.
+- `modello_gemini`: se Google ritira il modello, la chat te lo segnala; metti il nome di un modello attuale (lo trovi in AI Studio).
+- `modello` (Claude): `claude-opus-5-5` è il più capace, `claude-sonnet-5-5` costa circa la metà.
 - `conferma_automatica`: se `true`, le modifiche partono senza chiedere conferma. Sconsigliato, almeno all'inizio.
+- In alternativa al file, le chiavi possono stare nelle variabili d'ambiente `GEMINI_API_KEY` e `ANTHROPIC_API_KEY`.
 
 ## Note importanti
 
-- **Costi**: ogni messaggio è una chiamata a pagamento all'API di Anthropic. Una richiesta va da pochi centesimi a qualche decina di centesimi, secondo quanti passaggi servono e il modello scelto. Controlla i consumi sulla console.
-- **Dati**: alle API di Anthropic arrivano solo il testo della chat e i risultati degli strumenti (nomi di elementi, tipi, valori dei parametri). Il file .rvt non viene mai inviato.
+- **Costi (Claude)**: ogni messaggio è una chiamata a pagamento all'API di Anthropic. Una richiesta va da pochi centesimi a qualche decina di centesimi, secondo quanti passaggi servono e il modello scelto. Controlla i consumi sulla console.
+- **Dati**: al servizio di IA scelto arrivano solo il testo della chat e i risultati degli strumenti (nomi di elementi, tipi, valori dei parametri). Il file .rvt non viene mai inviato.
 - **Materiali su muri/pavimenti/tetti**: si modifica la stratigrafia del **tipo**, quindi cambiano tutte le istanze di quel tipo. La finestra di conferma lo segnala.
 - **Unità**: coordinate e quote che dai all'assistente sono in metri. I valori dei parametri seguono le unità del progetto.
-- **Rifiuti**: se un filtro di sicurezza rifiuta per errore una richiesta, il plugin la riprova in automatico con il modello di ripiego consigliato da Anthropic (opzione `fallbacks`).
+- **Rifiuti (Claude)**: se un filtro di sicurezza rifiuta per errore una richiesta, il plugin la riprova in automatico con il modello di ripiego consigliato da Anthropic (opzione `fallbacks`).
 
 ## Problemi noti / da verificare al primo avvio
 
-Questa versione è stata scritta senza poterla compilare né provare in Revit. Le chiamate all'API di Revit 2026 e all'SDK Anthropic sono state controllate sulle rispettive documentazioni ufficiali, ma alla prima compilazione può comparire qualche errore minore. Se succede, manda il testo dell'errore e lo correggo.
+Il plugin compila senza errori (GitHub Actions su Windows), ma non è ancora stato provato dentro Revit. Se qualcosa non va, annota il messaggio di errore o cosa succede.
 
 - Se Revit segnala un errore nel file `RevitAssistente.addin`, elimina il blocco `<ManifestSettings>`: serve solo a isolare le DLL del plugin da quelle di altri add-in.
 
@@ -72,7 +85,9 @@ Revit/EsecutoreRevit.cs     esegue le operazioni sul thread di Revit (ExternalEv
 Revit/Transazioni.cs        transazioni con nome "Assistente IA: ..."
 Revit/Aiuti.cs, Json.cs     selezione elementi, categorie, parametri, unità
 Strumenti/                  le azioni che l'IA può eseguire
-IA/Agente.cs                ciclo di conversazione con Claude e conferme
-IA/Configurazione.cs        chiave API e modello
+IA/AgenteBase.cs            parte comune: istruzioni, esecuzione strumenti, conferme
+IA/AgenteGemini.cs          motore Gemini (API REST di Google)
+IA/AgenteClaude.cs          motore Claude (SDK Anthropic)
+IA/Configurazione.cs        motore, chiavi API e modelli
 UI/PannelloAssistente.cs    chat
 ```

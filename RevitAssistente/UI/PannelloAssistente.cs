@@ -14,7 +14,7 @@ namespace RevitAssistente.UI;
 public class PannelloAssistente : UserControl, IDockablePaneProvider
 {
     private readonly EsecutoreRevit _esecutore;
-    private Agente? _agente;
+    private AgenteBase? _agente;
     private CancellationTokenSource? _annulla;
 
     private readonly StackPanel _messaggi = new() { Margin = new Thickness(6) };
@@ -49,7 +49,8 @@ public class PannelloAssistente : UserControl, IDockablePaneProvider
         _ferma = new Button { Content = "Ferma", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 6, 0), IsEnabled = false };
         _ferma.Click += (_, _) => _annulla?.Cancel();
         var nuova = new Button { Content = "Nuova chat", Padding = new Thickness(12, 4, 12, 4) };
-        nuova.Click += (_, _) => { _agente?.NuovaConversazione(); _messaggi.Children.Clear(); Benvenuto(); };
+        // "Nuova chat" rilegge anche il config.json (es. dopo aver cambiato motore o chiave)
+        nuova.Click += (_, _) => { _agente = null; _messaggi.Children.Clear(); Benvenuto(); };
 
         _autoConferma = new CheckBox
         {
@@ -124,18 +125,26 @@ public class PannelloAssistente : UserControl, IDockablePaneProvider
     {
         if (_agente != null) return true;
         var config = Configurazione.Carica();
-        if (string.IsNullOrWhiteSpace(config.ApiKey))
+        if (string.IsNullOrWhiteSpace(config.ChiaveAttiva))
         {
             Configurazione.CreaEsempioSeManca();
-            Aggiungi("Configurazione",
-                "Manca la chiave API di Anthropic.\n" +
-                $"Aprila nel file:\n{Configurazione.Percorso}\n" +
-                "e incolla la chiave tra le virgolette di \"api_key\" (la crei su console.anthropic.com → API Keys). " +
-                "Poi riprova: non serve riavviare Revit.", Brushes.MistyRose);
+            var istruzioni = config.UsaGemini
+                ? "Manca la chiave API di Gemini (gratuita).\n" +
+                  "1. Vai su aistudio.google.com, accedi con un account Google e premi \"Get API key\" → \"Create API key\".\n" +
+                  $"2. Apri il file:\n{Configurazione.Percorso}\n" +
+                  "   e incolla la chiave tra le virgolette di \"gemini_api_key\". Salva.\n" +
+                  "3. Riprova qui: non serve riavviare Revit."
+                : "Manca la chiave API di Anthropic (Claude).\n" +
+                  "1. Creala su console.anthropic.com → API Keys.\n" +
+                  $"2. Apri il file:\n{Configurazione.Percorso}\n" +
+                  "   e incolla la chiave tra le virgolette di \"api_key\". Salva.\n" +
+                  "3. Riprova qui: non serve riavviare Revit.";
+            Aggiungi("Configurazione", istruzioni, Brushes.MistyRose);
             return false;
         }
 
-        _agente = new Agente(config, _esecutore) { ConfermaAutomatica = _autoConferma.IsChecked == true || config.ConfermaAutomatica };
+        _agente = config.UsaGemini ? new AgenteGemini(config, _esecutore) : new AgenteClaude(config, _esecutore);
+        _agente.ConfermaAutomatica = _autoConferma.IsChecked == true || config.ConfermaAutomatica;
         _autoConferma.IsChecked = _agente.ConfermaAutomatica;
         _agente.Risposta += t => Dispatcher.Invoke(() => Aggiungi("Assistente", t, Brushes.AliceBlue));
         _agente.Stato += s => Dispatcher.Invoke(() => _stato.Text = s);
@@ -146,6 +155,7 @@ public class PannelloAssistente : UserControl, IDockablePaneProvider
                 MessageBox.Show(testo, "Assistente IA - conferma modifica", MessageBoxButton.YesNo, MessageBoxImage.Question));
             return Task.FromResult(esito == MessageBoxResult.Yes);
         };
+        Aggiungi("Assistente", $"Motore in uso: {_agente.NomeMotore}", Brushes.WhiteSmoke);
         return true;
     }
 
