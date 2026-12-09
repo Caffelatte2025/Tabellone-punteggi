@@ -40,7 +40,7 @@ Puoi scegliere fra due motori nel file `%AppData%\RevitAssistente\config.json`, 
   "motore": "gemini",
 
   "gemini_api_key": "LA-TUA-CHIAVE-GEMINI",
-  "modello_gemini": "gemini-2.5-flash",
+  "modello_gemini": "gemini-3.5-flash-lite",
 
   "api_key": "",
   "modello": "claude-opus-5-5",

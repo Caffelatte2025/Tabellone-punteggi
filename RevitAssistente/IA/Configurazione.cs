@@ -6,7 +6,7 @@ namespace RevitAssistente.IA;
 /// Impostazioni lette da %AppData%\RevitAssistente\config.json, ad esempio:
 /// {
 ///   "motore": "gemini",
-///   "gemini_api_key": "...",  "modello_gemini": "gemini-2.5-flash",
+///   "gemini_api_key": "...",  "modello_gemini": "gemini-3.5-flash-lite",
 ///   "api_key": "sk-ant-...",  "modello": "claude-opus-5-5",
 ///   "conferma_automatica": false
 /// }
@@ -21,7 +21,7 @@ public class Configurazione
     public string Modello { get; set; } = "claude-opus-5-5";
 
     public string? GeminiApiKey { get; set; }
-    public string ModelloGemini { get; set; } = "gemini-2.5-flash";
+    public string ModelloGemini { get; set; } = "gemini-3.5-flash-lite";
 
     public bool ConfermaAutomatica { get; set; }
 
@@ -66,7 +66,7 @@ public class Configurazione
               "motore": "gemini",
 
               "gemini_api_key": "",
-              "modello_gemini": "gemini-2.5-flash",
+              "modello_gemini": "gemini-3.5-flash-lite",
 
               "api_key": "",
               "modello": "claude-opus-5-5",
