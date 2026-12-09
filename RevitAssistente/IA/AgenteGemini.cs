@@ -153,6 +153,7 @@ public class AgenteGemini : AgenteBase
 
         // Il limite gratuito si esaurisce in fretta con tante chiamate di fila: in caso di 429 riproviamo un paio di volte
         var modelloCercato = false;
+        var cambiatoPerSovraccarico = false;
         for (int tentativo = 0; ; tentativo++)
         {
             using var richiesta = new HttpRequestMessage(HttpMethod.Post,
@@ -169,11 +170,51 @@ public class AgenteGemini : AgenteBase
             if (risposta.IsSuccessStatusCode)
                 return JsonNode.Parse(testo) as JsonObject ?? throw new InvalidOperationException("Risposta di Gemini non valida.");
 
-            if ((risposta.StatusCode == HttpStatusCode.TooManyRequests || (int)risposta.StatusCode == 503) && tentativo < 2)
+            if (risposta.StatusCode == HttpStatusCode.TooManyRequests)
             {
-                Segnala("Limite di richieste raggiunto, attendo e riprovo...");
-                await Task.Delay(TimeSpan.FromSeconds(20 * (tentativo + 1)), annulla);
-                continue;
+                var (giornaliero, attesa) = AnalizzaQuota(testo);
+                if (giornaliero)
+                {
+                    // Quota del giorno finita su questo modello: sul gratuito ogni modello ha la sua, proviamo un altro
+                    Esauriti[_config.ModelloGemini] = GiornoPacifico;
+                    var alternativo = await ModelloAlternativo(annulla);
+                    if (alternativo != null)
+                    {
+                        Dire($"Le richieste gratuite di oggi per '{_config.ModelloGemini}' sono finite: per oggi uso '{alternativo}'.");
+                        _config.ModelloGemini = alternativo;
+                        tentativo = -1;
+                        continue;
+                    }
+                    throw new InvalidOperationException(
+                        "Hai finito le richieste gratuite di oggi di Gemini, anche sugli altri modelli disponibili. " +
+                        "Si azzerano ogni giorno verso le 9:00 (ora italiana). In alternativa puoi attivare la fatturazione " +
+                        "sulla chiave Google o passare al motore Claude.");
+                }
+                if (tentativo < 3)
+                {
+                    var secondi = Math.Clamp(attesa ?? 20 * (tentativo + 1), 5, 90);
+                    Segnala($"Limite di richieste al minuto di Gemini (piano gratuito): riprovo tra {secondi} secondi...");
+                    await Task.Delay(TimeSpan.FromSeconds(secondi + 1), annulla);
+                    continue;
+                }
+            }
+            if ((int)risposta.StatusCode == 503)
+            {
+                if (tentativo < 2)
+                {
+                    Segnala("Gemini è sovraccarico in questo momento, riprovo...");
+                    await Task.Delay(TimeSpan.FromSeconds(8 * (tentativo + 1)), annulla);
+                    continue;
+                }
+                // Sovraccarico che non passa: proviamo un altro modello, solo per questa chat
+                if (!cambiatoPerSovraccarico && await ModelloAlternativo(annulla) is { } altro)
+                {
+                    cambiatoPerSovraccarico = true;
+                    Dire($"Il modello '{_config.ModelloGemini}' è sovraccarico in questo momento: per questa chat uso '{altro}'.");
+                    _config.ModelloGemini = altro;
+                    tentativo = -1;
+                    continue;
+                }
             }
 
             string dettaglio;
@@ -201,19 +242,54 @@ public class AgenteGemini : AgenteBase
                     "Chiave Gemini non valida. Controlla \"gemini_api_key\" nel config.json.",
                 403 => "Chiave Gemini non autorizzata: " + dettaglio,
                 404 => $"Il modello '{_config.ModelloGemini}' non è disponibile. Cambia \"modello_gemini\" nel config.json. ({dettaglio})",
-                429 => "Hai raggiunto il limite gratuito di Gemini. Aspetta qualche minuto (o fino a domani se è il limite giornaliero). " + dettaglio,
+                429 => "Limite di richieste di Gemini ancora attivo dopo vari tentativi: aspetta un paio di minuti e riprova. " + dettaglio,
+                503 => "I server di Gemini sono sovraccarichi (succede nei momenti di punta, soprattutto sul piano gratuito). Riprova tra qualche minuto.",
                 _ => $"Errore Gemini {(int)risposta.StatusCode}: {dettaglio}",
             });
         }
     }
 
-    /// <summary>
-    /// Sceglie un modello utilizzabile: prima quello suggerito da Google nel messaggio d'errore,
-    /// altrimenti il miglior modello "flash" tra quelli che la chiave può usare.
-    /// </summary>
-    private async Task<string?> TrovaModelloDisponibile(string messaggioErrore, CancellationToken annulla)
+    /// <summary>Modelli con la quota giornaliera finita (valida fino al cambio di giorno UTC... quello del Pacifico, con margine).</summary>
+    private static readonly Dictionary<string, DateTime> Esauriti = new();
+
+    /// <summary>Dal corpo dell'errore 429: se è il limite giornaliero e quanti secondi aspettare.</summary>
+    private static (bool giornaliero, int? attesa) AnalizzaQuota(string testo)
     {
-        Segnala("Cerco un modello Gemini disponibile...");
+        bool giornaliero = false;
+        int? attesa = null;
+        try
+        {
+            var dettagli = JsonNode.Parse(testo)?["error"]?["details"] as JsonArray;
+            foreach (var d in dettagli?.OfType<JsonObject>() ?? Enumerable.Empty<JsonObject>())
+            {
+                var tipo = d["@type"]?.ToString() ?? "";
+                if (tipo.EndsWith("QuotaFailure"))
+                    foreach (var v in (d["violations"] as JsonArray)?.OfType<JsonObject>() ?? Enumerable.Empty<JsonObject>())
+                        if ((v["quotaId"]?.ToString() ?? "").Contains("PerDay", StringComparison.OrdinalIgnoreCase)) giornaliero = true;
+                if (tipo.EndsWith("RetryInfo") && d["retryDelay"]?.ToString() is { } rd &&
+                    double.TryParse(rd.TrimEnd('s'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var sec))
+                    attesa = (int)Math.Ceiling(sec);
+            }
+        }
+        catch { /* corpo non JSON: decidiamo dal testo */ }
+        if (testo.Contains("per day", StringComparison.OrdinalIgnoreCase) || testo.Contains("PerDay", StringComparison.Ordinal)) giornaliero = true;
+        return (giornaliero, attesa);
+    }
+
+    /// <summary>Le quote gratuite si azzerano a mezzanotte del Pacifico (le 9:00 in Italia).</summary>
+    private static DateTime GiornoPacifico => DateTime.UtcNow.AddHours(-8).Date;
+
+    /// <summary>Un altro modello "flash" utilizzabile, diverso da quello attuale e non esaurito oggi.</summary>
+    private async Task<string?> ModelloAlternativo(CancellationToken annulla)
+    {
+        foreach (var k in Esauriti.Where(kv => kv.Value < GiornoPacifico).Select(kv => kv.Key).ToList()) Esauriti.Remove(k);
+        Segnala("Cerco un altro modello Gemini disponibile...");
+        return ModelliFlash(await ElencoModelli(annulla))
+            .FirstOrDefault(n => n != _config.ModelloGemini && !Esauriti.ContainsKey(n));
+    }
+
+    private async Task<List<string>> ElencoModelli(CancellationToken annulla)
+    {
         var disponibili = new List<string>();
         try
         {
@@ -231,7 +307,34 @@ public class AgenteGemini : AgenteBase
             }
         }
         catch (OperationCanceledException) { throw; }
-        catch { /* se l'elenco non arriva, proviamo col suggerimento del messaggio */ }
+        catch { /* elenco non disponibile */ }
+        return disponibili;
+    }
+
+    /// <summary>Modelli "flash" adatti alla chat, dal migliore: stabili, versione più alta, non lite.</summary>
+    private static List<string> ModelliFlash(IEnumerable<string> disponibili)
+    {
+        string[] esclusi = { "image", "tts", "audio", "live", "embedding", "vision", "exp", "learnlm" };
+        double Versione(string n) =>
+            System.Text.RegularExpressions.Regex.Match(n, @"gemini-(\d+(?:\.\d+)?)") is { Success: true } v
+                ? double.Parse(v.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : 0;
+        return disponibili
+            .Where(n => n.StartsWith("gemini-") && n.Contains("flash") && !esclusi.Any(e => n.Contains(e)))
+            .OrderByDescending(n => !n.Contains("preview"))
+            .ThenByDescending(Versione)
+            .ThenBy(n => n.Contains("lite"))
+            .ThenBy(n => n.Length)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Sceglie un modello utilizzabile: prima quello suggerito da Google nel messaggio d'errore,
+    /// altrimenti il miglior modello "flash" tra quelli che la chiave può usare.
+    /// </summary>
+    private async Task<string?> TrovaModelloDisponibile(string messaggioErrore, CancellationToken annulla)
+    {
+        Segnala("Cerco un modello Gemini disponibile...");
+        var disponibili = await ElencoModelli(annulla);
 
         // 1) Suggerimento di Google nel messaggio, es. "use models/gemini-3.5-flash-lite"
         foreach (System.Text.RegularExpressions.Match m in
@@ -242,17 +345,6 @@ public class AgenteGemini : AgenteBase
         }
 
         // 2) Il "flash" stabile con il numero di versione più alto (escludendo modelli speciali)
-        string[] esclusi = { "image", "tts", "audio", "live", "embedding", "vision", "exp", "learnlm" };
-        double Versione(string n) =>
-            System.Text.RegularExpressions.Regex.Match(n, @"gemini-(\d+(?:\.\d+)?)") is { Success: true } v
-                ? double.Parse(v.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : 0;
-
-        return disponibili
-            .Where(n => n.StartsWith("gemini-") && n.Contains("flash") && !esclusi.Any(e => n.Contains(e)))
-            .OrderByDescending(n => !n.Contains("preview"))
-            .ThenByDescending(Versione)
-            .ThenBy(n => n.Contains("lite"))
-            .ThenBy(n => n.Length)
-            .FirstOrDefault();
+        return ModelliFlash(disponibili).FirstOrDefault();
     }
 }

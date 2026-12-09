@@ -48,6 +48,8 @@ public abstract class AgenteBase
              impianti (linee_da_dwg e famiglie_da_dwg per apparecchi e terminali).
           4. Dopo ogni passo riporta i numeri e cosa controllare. Se mancano famiglie adatte (es. una porta a
              due ante), dillo: vanno caricate in Revit, tu non puoi crearle.
+        - Non annunciare che userai uno strumento e non chiedere il permesso per leggere: chiamalo subito, nello stesso
+          turno. Fermati a chiedere solo quando devi far scegliere qualcosa all'utente (layer, tipi, livelli).
         - Rispondi in italiano, in modo breve e concreto. Alla fine riassumi cosa hai fatto e cosa resta da verificare.
         """;
 
