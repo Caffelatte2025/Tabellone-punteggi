@@ -67,7 +67,7 @@ Puoi scegliere fra due motori nel file `%AppData%\RevitAssistente\config.json`, 
 
 Il plugin compila senza errori (GitHub Actions su Windows), ma non è ancora stato provato dentro Revit. Se qualcosa non va, annota il messaggio di errore o cosa succede.
 
-- Gli errori compaiono nella chat e vengono salvati in `%AppData%\\RevitAssistente\\errori.log`: se qualcosa non va, manda quel file.
+- Gli errori compaiono nella chat e vengono salvati in `%AppData%\RevitAssistente\errori.log`: se qualcosa non va, manda quel file.
 - Se Revit segnala un errore nel file `RevitAssistente.addin`, elimina il blocco `<ManifestSettings>`: serve solo a isolare le DLL del plugin da quelle di altri add-in.
 
 ## Come aggiungere uno strumento
