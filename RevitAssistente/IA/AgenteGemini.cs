@@ -152,6 +152,7 @@ public class AgenteGemini : AgenteBase
         };
 
         // Il limite gratuito si esaurisce in fretta con tante chiamate di fila: in caso di 429 riproviamo un paio di volte
+        var modelloCercato = false;
         for (int tentativo = 0; ; tentativo++)
         {
             using var richiesta = new HttpRequestMessage(HttpMethod.Post,
@@ -179,6 +180,21 @@ public class AgenteGemini : AgenteBase
             try { dettaglio = JsonNode.Parse(testo)?["error"]?["message"]?.ToString() ?? testo; }
             catch { dettaglio = testo; }
 
+            // Modello ritirato o inesistente: ne cerchiamo uno disponibile per questa chiave e lo salviamo
+            if ((int)risposta.StatusCode == 404 && !modelloCercato)
+            {
+                modelloCercato = true;
+                var nuovo = await TrovaModelloDisponibile(dettaglio, annulla);
+                if (nuovo != null && nuovo != _config.ModelloGemini)
+                {
+                    var vecchio = _config.ModelloGemini;
+                    _config.ModelloGemini = nuovo;
+                    Configurazione.SalvaModelloGemini(nuovo);
+                    Dire($"Il modello '{vecchio}' non è disponibile: passo a '{nuovo}' e lo salvo nel config.json.");
+                    continue;
+                }
+            }
+
             throw new InvalidOperationException((int)risposta.StatusCode switch
             {
                 400 when dettaglio.Contains("API key", StringComparison.OrdinalIgnoreCase) =>
@@ -189,5 +205,54 @@ public class AgenteGemini : AgenteBase
                 _ => $"Errore Gemini {(int)risposta.StatusCode}: {dettaglio}",
             });
         }
+    }
+
+    /// <summary>
+    /// Sceglie un modello utilizzabile: prima quello suggerito da Google nel messaggio d'errore,
+    /// altrimenti il miglior modello "flash" tra quelli che la chiave può usare.
+    /// </summary>
+    private async Task<string?> TrovaModelloDisponibile(string messaggioErrore, CancellationToken annulla)
+    {
+        Segnala("Cerco un modello Gemini disponibile...");
+        var disponibili = new List<string>();
+        try
+        {
+            using var richiesta = new HttpRequestMessage(HttpMethod.Get, Indirizzo.TrimEnd('/') + "?pageSize=1000");
+            richiesta.Headers.Add("x-goog-api-key", _config.GeminiApiKey);
+            using var risposta = await Http.SendAsync(richiesta, annulla);
+            if (risposta.IsSuccessStatusCode && JsonNode.Parse(await risposta.Content.ReadAsStringAsync(annulla)) is JsonObject elenco)
+            {
+                foreach (var m in (elenco["models"] as JsonArray ?? new JsonArray()).OfType<JsonObject>())
+                {
+                    var metodi = (m["supportedGenerationMethods"] as JsonArray)?.Select(x => x?.ToString()) ?? Enumerable.Empty<string?>();
+                    var nome = m["name"]?.ToString()?.Replace("models/", "");
+                    if (nome != null && metodi.Contains("generateContent")) disponibili.Add(nome);
+                }
+            }
+        }
+        catch (OperationCanceledException) { throw; }
+        catch { /* se l'elenco non arriva, proviamo col suggerimento del messaggio */ }
+
+        // 1) Suggerimento di Google nel messaggio, es. "use models/gemini-3.5-flash-lite"
+        foreach (System.Text.RegularExpressions.Match m in
+                 System.Text.RegularExpressions.Regex.Matches(messaggioErrore, @"models/([a-z0-9][a-z0-9.\-]*[a-z0-9])"))
+        {
+            var nome = m.Groups[1].Value;
+            if (nome != _config.ModelloGemini && (disponibili.Count == 0 || disponibili.Contains(nome))) return nome;
+        }
+
+        // 2) Il "flash" stabile con il numero di versione più alto (escludendo modelli speciali)
+        string[] esclusi = { "image", "tts", "audio", "live", "embedding", "vision", "exp", "learnlm" };
+        double Versione(string n) =>
+            System.Text.RegularExpressions.Regex.Match(n, @"gemini-(\d+(?:\.\d+)?)") is { Success: true } v
+                ? double.Parse(v.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : 0;
+
+        return disponibili
+            .Where(n => n.StartsWith("gemini-") && n.Contains("flash") && !esclusi.Any(e => n.Contains(e)))
+            .OrderByDescending(n => !n.Contains("preview"))
+            .ThenByDescending(Versione)
+            .ThenBy(n => n.Contains("lite"))
+            .ThenBy(n => n.Length)
+            .FirstOrDefault();
     }
 }

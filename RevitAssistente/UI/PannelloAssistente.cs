@@ -155,7 +155,7 @@ public class PannelloAssistente : UserControl, IDockablePaneProvider
                 MessageBox.Show(testo, "Assistente IA - conferma modifica", MessageBoxButton.YesNo, MessageBoxImage.Question));
             return Task.FromResult(esito == MessageBoxResult.Yes);
         };
-        Aggiungi("Assistente", $"Motore in uso: {_agente.NomeMotore}", Brushes.WhiteSmoke);
+        Aggiungi("Assistente", $"Motore in uso: {_agente.NomeMotore}\nImpostazioni lette da: {Configurazione.Percorso}", Brushes.WhiteSmoke);
         return true;
     }
 

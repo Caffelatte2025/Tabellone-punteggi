@@ -75,4 +75,21 @@ public class Configurazione
             }
             """);
     }
+
+    /// <summary>Aggiorna solo "modello_gemini" nel config.json, lasciando invariato il resto (chiavi comprese).</summary>
+    public static void SalvaModelloGemini(string modello)
+    {
+        try
+        {
+            var radice = File.Exists(Percorso)
+                ? System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Percorso), null,
+                    new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip }) as System.Text.Json.Nodes.JsonObject
+                : null;
+            radice ??= new System.Text.Json.Nodes.JsonObject();
+            radice["modello_gemini"] = modello;
+            Directory.CreateDirectory(Cartella);
+            File.WriteAllText(Percorso, radice.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch { /* se non si riesce a salvare, il modello vale comunque per questa sessione */ }
+    }
 }
