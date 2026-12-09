@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RevitAddIns>
+  <AddIn Type="Application">
+    <Name>Assistente IA</Name>
+    <Assembly>RevitAssistente\RevitAssistente.dll</Assembly>
+    <FullClassName>RevitAssistente.App</FullClassName>
+    <ClientId>7f3c2a1e-5b4d-4e8a-9c61-2d0f8b7a4e93</ClientId>
+    <VendorId>RASS</VendorId>
+    <VendorDescription>Assistente IA per Revit</VendorDescription>
+    <!-- Revit 2026: carica l'add-in in un contesto separato per evitare conflitti di DLL
+         con altri plugin. Se Revit segnala errori nel manifest, elimina questo blocco. -->
+    <ManifestSettings>
+      <UseRevitContext>False</UseRevitContext>
+      <ContextName>RevitAssistente</ContextName>
+    </ManifestSettings>
+  </AddIn>
+</RevitAddIns>

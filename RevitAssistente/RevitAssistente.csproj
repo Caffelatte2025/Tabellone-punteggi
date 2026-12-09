@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Revit 2026 gira su .NET 8 -->
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <PlatformTarget>x64</PlatformTarget>
+    <RootNamespace>RevitAssistente</RootNamespace>
+    <AssemblyName>RevitAssistente</AssemblyName>
+    <!-- Copia nella cartella di output anche le DLL dei pacchetti NuGet (serve a Revit) -->
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Assembly di riferimento dell'API di Revit 2026 (non vengono copiati: a runtime li fornisce Revit) -->
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPI" Version="2026.*" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPIUI" Version="2026.*" ExcludeAssets="runtime" PrivateAssets="all" />
+
+    <!-- SDK ufficiale Anthropic per C# -->
+    <PackageReference Include="Anthropic" Version="13.*" />
+  </ItemGroup>
+
+  <!-- Dopo la compilazione copia add-in e manifest nella cartella Addins di Revit 2026 -->
+  <Target Name="CopiaInRevit" AfterTargets="Build" Condition="'$(OS)' == 'Windows_NT'">
+    <PropertyGroup>
+      <CartellaAddins>$(AppData)\Autodesk\Revit\Addins\2026</CartellaAddins>
+    </PropertyGroup>
+    <ItemGroup>
+      <FileOutput Include="$(OutDir)**\*.*" />
+    </ItemGroup>
+    <Copy SourceFiles="RevitAssistente.addin" DestinationFolder="$(CartellaAddins)" />
+    <Copy SourceFiles="@(FileOutput)" DestinationFolder="$(CartellaAddins)\RevitAssistente\%(RecursiveDir)" />
+  </Target>
+
+</Project>
