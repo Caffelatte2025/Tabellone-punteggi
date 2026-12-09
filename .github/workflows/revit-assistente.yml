@@ -55,3 +55,18 @@ jobs:
             --title "Assistente IA $env:VERSIONE" `
             --notes-file note.txt `
             --latest=false
+
+      - name: Aggiorna la release fissa (indirizzo stabile per l'aggiornamento automatico)
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "assistente-ultima"
+          Set-Content -NoNewline -Encoding ascii versione.txt $env:VERSIONE
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --target "${{ github.sha }}" --title "Assistente IA - ultima versione" `
+              --notes "Release usata dall'aggiornamento automatico del plugin: contiene sempre l'ultima versione." --latest=false
+          }
+          gh release upload $tag "AssistenteIA-Revit2026.zip" versione.txt note.txt --clobber

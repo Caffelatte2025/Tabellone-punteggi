@@ -54,19 +54,13 @@ public class App : IExternalApplication
         bool attivi;
         try { attivi = IA.Configurazione.Carica().AggiornamentiAutomatici; }
         catch { attivi = true; }
+        Aggiornamenti.Registra(attivi ? "avvio di Revit: controllo aggiornamenti" : "avvio di Revit: aggiornamenti automatici disattivati nel config.json");
         if (!attivi) return;
 
         Task.Run(async () =>
         {
-            try
-            {
-                var messaggio = await Aggiornamenti.ControllaAsync();
-                if (messaggio != null) Pannello.Avviso(messaggio);
-            }
-            catch (Exception ex)
-            {
-                IA.RegistroErrori.Scrivi(new InvalidOperationException("Controllo aggiornamenti non riuscito", ex));
-            }
+            var esito = await Aggiornamenti.ControllaAsync();
+            if (esito.Importante) Pannello.Avviso(esito.Messaggio);
         });
     }
 }

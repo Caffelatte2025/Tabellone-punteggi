@@ -90,10 +90,22 @@ public class PannelloAssistente : UserControl, IDockablePaneProvider
         var incolla = new Button { Content = "📋 Incolla", Padding = new Thickness(8, 3, 8, 3),
             ToolTip = "Incolla un'immagine copiata (es. Win+Maiusc+S per ritagliare lo schermo). Funziona anche Ctrl+V nella casella." };
         incolla.Click += (_, _) => { if (!Incolla()) Aggiungi("Assistente", "Negli appunti non c'è un'immagine.", Brushes.WhiteSmoke); };
+        var aggiorna = new Button { Content = "⟳ Aggiornamenti", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(6, 0, 0, 0),
+            ToolTip = "Controlla subito se c'è una versione nuova del plugin" };
+        aggiorna.Click += async (_, _) =>
+        {
+            aggiorna.IsEnabled = false;
+            _stato.Text = "Controllo aggiornamenti...";
+            var esito = await Aggiornamenti.ControllaAsync();
+            _stato.Text = "";
+            aggiorna.IsEnabled = true;
+            Aggiungi("Aggiornamenti", esito.Messaggio, Brushes.LemonChiffon);
+        };
         var allega = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 4) };
         allega.Children.Add(vista);
         allega.Children.Add(immagine);
         allega.Children.Add(incolla);
+        allega.Children.Add(aggiorna);
 
         _stato = new TextBlock { Foreground = Brushes.Gray, Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap };
 
@@ -132,11 +144,11 @@ public class PannelloAssistente : UserControl, IDockablePaneProvider
     private void Benvenuto() => Aggiungi("Assistente",
         $"Assistente IA versione {Aggiornamenti.VersioneCorrente}\n\n" +
         "Ciao! Posso creare abachi e filtri, tavole, materiali, parametri condivisi, compilare parametri, " +
-        "esportare il computo e fare modellazione di base (livelli, muri, pavimenti, porte/finestre).\n" +
+        "esportare il computo e modellare, anche partendo da un DWG (muri, porte, finestre, solai, tetti, impianti).\n" +
         "Esempi:\n• Crea un abaco delle porte con famiglia e tipo, livello, larghezza, altezza, raggruppato per tipo con conteggio\n" +
         "• Aggiungi il parametro Codice_WBS a muri e pavimenti e compilalo con 'STR' sui muri strutturali\n" +
         "• Esporta il computo di muri, pavimenti e porte raggruppato per tipo\n\n" +
-        "Puoi allegare immagini (📷 vista attiva, screenshot, foto) e selezionare elementi in Revit prima di scrivere: " +
+        "Puoi allegare immagini e PDF (📷 vista attiva, 📎 file), trascinare qui un DWG da modellare e selezionare elementi in Revit prima di scrivere: " +
         "l'assistente vede cosa hai selezionato.", Brushes.WhiteSmoke);
 
     /// <summary>Messaggio informativo dall'esterno della chat (es. aggiornamenti).</summary>
