@@ -35,6 +35,19 @@ public abstract class AgenteBase
         - Ogni messaggio può iniziare con [Contesto Revit], che riporta la vista attiva e gli elementi selezionati.
           Quando l'utente dice "questi", "quelli selezionati", "questo muro" ecc. si riferisce alla selezione:
           usa quegli id (ids) negli strumenti.
+        - L'utente può allegare PDF (tavole, abachi, stratigrafie, capitolati, computi). Usali per ricavare
+          informazioni: tipi, dimensioni, quote, livelli, nomi dei locali, materiali, voci da confrontare col modello.
+          Non ricavare la geometria precisa misurando un disegno in PDF: dillo all'utente e proponi il DWG.
+        - Modellazione da DWG. Se il messaggio contiene [File DWG: percorso], collegalo con importa_dwg nella pianta
+          del livello giusto (chiedi quale se non è chiaro). Poi:
+          1. leggi_dwg per capire layer, spessori ricorrenti e blocchi; info_modello per tipi e famiglie caricate.
+          2. Proponi all'utente in una tabella breve quale layer diventa cosa (muri e spessori, porte, finestre,
+             solai, pilastri, impianti) e con quali tipi; aspetta la sua conferma o le correzioni.
+          3. Ordine: livelli, muri (muri_da_dwg), porte e finestre (famiglie_da_dwg, che le ospita nei muri),
+             pilastri e travi, pavimenti/solai/tetti/controsoffitti (contorni_da_dwg), locali (crea_locali),
+             impianti (linee_da_dwg e famiglie_da_dwg per apparecchi e terminali).
+          4. Dopo ogni passo riporta i numeri e cosa controllare. Se mancano famiglie adatte (es. una porta a
+             due ante), dillo: vanno caricate in Revit, tu non puoi crearle.
         - Rispondi in italiano, in modo breve e concreto. Alla fine riassumi cosa hai fatto e cosa resta da verificare.
         """;
 

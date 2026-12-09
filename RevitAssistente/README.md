@@ -16,7 +16,8 @@ Ogni modifica al modello:
 | Abachi e filtri | `crea_abaco`, `crea_filtro_vista` | "Abaco porte con famiglia e tipo, livello, larghezza, altezza, raggruppato per tipo con totale" / "Colora di rosso i muri senza Codice_WBS nella vista attiva" |
 | Tavole | `crea_tavola` | "Crea la tavola A-101 Pianta piano terra con la pianta del PT e l'abaco porte" |
 | Computo | `esporta_computo` | "Esporta il computo di muri, pavimenti e porte raggruppato per Codice_WBS" → CSV in `Documenti\RevitAssistente` |
-| Modellazione | `crea_livello`, `crea_muri`, `crea_pavimento`, `inserisci_famiglia` | "Crea un rettangolo di muri 10x8 m al Piano terra, tipo Muro generico 30 cm, alto 3 m" |
+| Modellazione | `crea_livello`, `crea_muri`, `crea_pavimento`, `inserisci_famiglia`, `crea_locali` | "Crea un rettangolo di muri 10x8 m al Piano terra, tipo Muro generico 30 cm, alto 3 m" |
+| Modellazione da DWG | `importa_dwg`, `leggi_dwg`, `muri_da_dwg`, `famiglie_da_dwg`, `contorni_da_dwg`, `linee_da_dwg` | Trascina il DWG nella chat e scrivi "modella il piano terra da questo DWG" |
 
 ## Installazione
 
@@ -57,14 +58,31 @@ Puoi scegliere fra due motori nel file `%AppData%\RevitAssistente\config.json`, 
 - `aggiornamenti_automatici`: se `false`, il plugin non controlla più le nuove versioni.
 - In alternativa al file, le chiavi possono stare nelle variabili d'ambiente `GEMINI_API_KEY` e `ANTHROPIC_API_KEY`.
 
-## Immagini e selezione
+## Immagini, PDF e selezione
 
 - **📷 Vista Revit**: allega un'immagine della vista attiva, esattamente come la vedi (zoom compreso).
-- **🖼 Immagine...**: allega screenshot o foto dal disco. Si possono anche trascinare i file nella casella di testo.
+- **📎 File...**: allega screenshot, foto o PDF dal disco (massimo 18 MB per PDF). Si possono anche trascinare i file nella casella di testo.
 - **📋 Incolla** (o Ctrl+V nella casella): incolla un'immagine copiata, per esempio un ritaglio fatto con Win+Maiusc+S.
 - **Selezione**: a ogni messaggio l'assistente riceve la vista attiva e l'elenco degli elementi selezionati in Revit. Seleziona quello che ti interessa e scrivi "questi muri...", "le porte selezionate...".
 
 Le immagini servono all'assistente per capire di cosa parli. Prima di modificare, individua comunque gli elementi veri con gli strumenti.
+
+I PDF servono per leggere informazioni: abachi, stratigrafie, capitolati, quote e livelli dalle sezioni, nomi dei locali. Non servono per ricavare la geometria precisa: per quella si usa il DWG. I PDF lunghi consumano molta quota: allega solo le tavole che servono.
+
+## Modellazione da DWG
+
+1. Trascina il file `.dwg` nella chat (o usa 📎 File...). L'assistente lo collega nella pianta del livello giusto.
+2. L'assistente legge i layer: quante linee, che spessori ricorrenti hanno le linee parallele (muri a doppia linea), quali blocchi ci sono e di che dimensioni (porte, finestre, arredi, sanitari, terminali).
+3. Ti propone quale layer diventa cosa e con quali tipi. Correggi se serve.
+4. Modella in quest'ordine, con conferma a ogni passo:
+   - **Muri** (`muri_da_dwg`): da doppia linea (riconosce spessore e asse, chiude angoli e incroci, salta le aperture) o da linea d'asse. Sceglie il tipo per spessore e, se manca, crea un tipo "DWG - 30 cm" da completare.
+   - **Porte e finestre** (`famiglie_da_dwg`): nella posizione dei blocchi, ospitate nel muro più vicino, con il tipo scelto per larghezza.
+   - **Pilastri, arredi, sanitari, apparecchi, terminali** (`famiglie_da_dwg`): da blocchi o, per i pilastri disegnati come rettangoli, dai contorni chiusi.
+   - **Pavimenti, solai, tetti, controsoffitti** (`contorni_da_dwg`): dalle polilinee chiuse (i contorni interni diventano fori), oppure un pavimento/controsoffitto per locale. Tetti piani, a padiglione o a due falde, con sporto.
+   - **Locali** (`crea_locali`) nelle aree chiuse dai muri.
+   - **Travi, tubazioni, condotti, passerelle, tubi protettivi** (`linee_da_dwg`), con i raccordi agli incroci se il tipo ha le preferenze di instradamento.
+
+Cosa aspettarsi: funziona bene con DWG ordinati (un layer per tipo di elemento, muri senza retini sullo stesso layer). Restano da controllare a mano gli incroci particolari, i muri curvi in doppia linea (non riconosciuti), le aperture chiuse dove serviva un passaggio, il verso di apertura delle porte e i raccordi impiantistici. Se una famiglia non è caricata (es. porta a due ante), va caricata in Revit prima.
 
 ## Aggiornamenti automatici
 
@@ -107,8 +125,10 @@ IA/AgenteBase.cs            parte comune: istruzioni, esecuzione strumenti, conf
 IA/AgenteGemini.cs          motore Gemini (API REST di Google)
 IA/AgenteClaude.cs          motore Claude (API Messages di Anthropic via HTTP)
 IA/Configurazione.cs        motore, chiavi API e modelli
-UI/PannelloAssistente.cs    chat, allegati immagine
-UI/Immagini.cs              ridimensionamento e appunti
+UI/PannelloAssistente.cs    chat, allegati (immagini, PDF, DWG)
+UI/Immagini.cs              ridimensionamento, PDF e appunti
+Revit/LettoreCad.cs         lettura di un DWG collegato: linee, archi, polilinee, blocchi per layer
+Revit/AnalisiCad.cs         riconoscimento muri a doppia linea, contorni chiusi, tratti lineari
 Revit/ContestoRevit.cs      vista attiva, selezione, esportazione immagine della vista
 Aggiornamenti.cs            controllo, download e installazione delle nuove versioni
 ```

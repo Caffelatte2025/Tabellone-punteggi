@@ -56,7 +56,8 @@ public class PannelloAssistente : UserControl, IDockablePaneProvider
         {
             if (e.Data.GetData(DataFormats.FileDrop) is string[] files)
             {
-                foreach (var f in files.Where(Immagini.EImmagine)) AggiungiAllegato(() => Immagini.DaFile(f));
+                foreach (var f in files.Where(Immagini.EAllegabile)) AggiungiAllegato(() => Immagini.DaFile(f));
+                foreach (var f in files.Where(Immagini.EDwg)) AggiungiDwg(f);
                 e.Handled = true;
             }
         };
@@ -83,8 +84,8 @@ public class PannelloAssistente : UserControl, IDockablePaneProvider
         var vista = new Button { Content = "📷 Vista Revit", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 6, 0),
             ToolTip = "Allega un'immagine della vista attiva, così come la vedi" };
         vista.Click += async (_, _) => await AllegaVista();
-        var immagine = new Button { Content = "🖼 Immagine...", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 6, 0),
-            ToolTip = "Allega uno screenshot o una foto dal disco" };
+        var immagine = new Button { Content = "📎 File...", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 6, 0),
+            ToolTip = "Allega immagini o PDF (tavole, abachi, capitolati). Un DWG viene collegato in Revit. Puoi anche trascinarli qui." };
         immagine.Click += (_, _) => ScegliImmagini();
         var incolla = new Button { Content = "📋 Incolla", Padding = new Thickness(8, 3, 8, 3),
             ToolTip = "Incolla un'immagine copiata (es. Win+Maiusc+S per ritagliare lo schermo). Funziona anche Ctrl+V nella casella." };
@@ -163,7 +164,7 @@ public class PannelloAssistente : UserControl, IDockablePaneProvider
         {
             var riga = new WrapPanel();
             foreach (var a in immagini)
-                riga.Children.Add(new Image { Source = Immagini.Miniatura(a, 90), Height = 90, Margin = new Thickness(0, 4, 4, 0), ToolTip = a.Nome });
+                riga.Children.Add(Anteprima(a, 90, new Thickness(0, 4, 4, 0)));
             contenitore.Children.Add(riga);
         }
         _messaggi.Children.Add(bordo);
@@ -266,7 +267,7 @@ public class PannelloAssistente : UserControl, IDockablePaneProvider
             var a = crea();
             _allegati.Add(a);
             var pannello = new Grid { Margin = new Thickness(0, 0, 4, 0) };
-            pannello.Children.Add(new Image { Source = Immagini.Miniatura(a), Height = 60, ToolTip = a.Nome });
+            pannello.Children.Add(Anteprima(a, 60, new Thickness(0)));
             var togli = new Button
             {
                 Content = "✕", Width = 18, Height = 18, Padding = new Thickness(0), FontSize = 10,
@@ -279,8 +280,34 @@ public class PannelloAssistente : UserControl, IDockablePaneProvider
         }
         catch (Exception ex)
         {
-            Aggiungi("Errore", "Immagine non valida: " + ex.Message, Brushes.MistyRose);
+            Aggiungi("Errore", "File non valido: " + ex.Message, Brushes.MistyRose);
         }
+    }
+
+    /// <summary>Miniatura per un'immagine, riquadro con il nome per un PDF.</summary>
+    private static FrameworkElement Anteprima(Allegato a, int altezza, Thickness margine)
+    {
+        if (!a.EPdf)
+            return new Image { Source = Immagini.Miniatura(a, altezza), Height = altezza, Margin = margine, ToolTip = a.Nome };
+        return new Border
+        {
+            Height = altezza, MaxWidth = 160, Margin = margine, Padding = new Thickness(6, 4, 18, 4),
+            Background = Brushes.WhiteSmoke, BorderBrush = Brushes.Silver, BorderThickness = new Thickness(1),
+            ToolTip = $"{a.Nome} ({a.Dati.Length / 1024} KB)",
+            Child = new TextBlock { Text = "📄 " + a.Nome, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center },
+        };
+    }
+
+    /// <summary>
+    /// Il DWG non si manda all'IA (non saprebbe leggerlo): scriviamo il percorso nel messaggio,
+    /// così l'assistente può collegarlo in Revit con importa_dwg e leggerne le linee.
+    /// </summary>
+    private void AggiungiDwg(string percorso)
+    {
+        var riga = $"[File DWG: {percorso}]";
+        _input.Text = string.IsNullOrWhiteSpace(_input.Text) ? riga + "\n" : _input.Text.TrimEnd() + "\n" + riga + "\n";
+        _input.CaretIndex = _input.Text.Length;
+        _input.Focus();
     }
 
     private bool Incolla()
@@ -303,12 +330,16 @@ public class PannelloAssistente : UserControl, IDockablePaneProvider
     {
         var dlg = new OpenFileDialog
         {
-            Title = "Scegli una o più immagini",
-            Filter = "Immagini|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff",
+            Title = "Scegli immagini, PDF o un DWG",
+            Filter = "Immagini, PDF e DWG|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.pdf;*.dwg|Tutti i file|*.*",
             Multiselect = true,
         };
         if (dlg.ShowDialog() == true)
-            foreach (var f in dlg.FileNames) AggiungiAllegato(() => Immagini.DaFile(f));
+            foreach (var f in dlg.FileNames)
+            {
+                if (Immagini.EDwg(f)) AggiungiDwg(f);
+                else AggiungiAllegato(() => Immagini.DaFile(f));
+            }
     }
 
     private async Task AllegaVista()

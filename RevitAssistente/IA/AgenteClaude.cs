@@ -77,7 +77,7 @@ public class AgenteClaude : AgenteBase
         foreach (var img in immagini)
             contenutoUtente.Add(new JsonObject
             {
-                ["type"] = "image",
+                ["type"] = img.EPdf ? "document" : "image",
                 ["source"] = new JsonObject { ["type"] = "base64", ["media_type"] = img.TipoMime, ["data"] = img.Base64 },
             });
         contenutoUtente.Add(new JsonObject { ["type"] = "text", ["text"] = testoUtente });

@@ -34,6 +34,15 @@ public static class Registro
         new CreaMuri(),
         new CreaPavimento(),
         new InserisciFamiglia(),
+        new CreaLocali(),
+
+        // Modellazione da DWG
+        new ImportaDwg(),
+        new LeggiDwg(),
+        new MuriDaDwg(),
+        new FamiglieDaDwg(),
+        new ContorniDaDwg(),
+        new LineeDaDwg(),
     };
 
     public static Strumento? Trova(string nome) => Tutti.FirstOrDefault(s => s.Nome == nome);

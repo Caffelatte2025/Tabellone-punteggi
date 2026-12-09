@@ -38,14 +38,31 @@ public static class Immagini
         return DaBitmap(decoder.Frames[0], nome);
     }
 
-    public static Allegato DaFile(string percorso) => DaByte(File.ReadAllBytes(percorso), Path.GetFileName(percorso));
+    /// <summary>Oltre questa dimensione le API rifiutano gli allegati inviati direttamente nella richiesta.</summary>
+    private const long MaxPdf = 18 * 1024 * 1024;
+
+    public static Allegato DaFile(string percorso)
+    {
+        if (EPdf(percorso))
+        {
+            var info = new FileInfo(percorso);
+            if (info.Length > MaxPdf)
+                throw new InvalidOperationException($"il PDF pesa {info.Length / 1024 / 1024} MB, il massimo è 18 MB. Estrai solo le tavole che servono.");
+            return new Allegato(File.ReadAllBytes(percorso), "application/pdf", Path.GetFileName(percorso));
+        }
+        return DaByte(File.ReadAllBytes(percorso), Path.GetFileName(percorso));
+    }
+
+    public static bool EPdf(string percorso) => Path.GetExtension(percorso).Equals(".pdf", StringComparison.OrdinalIgnoreCase);
+    public static bool EDwg(string percorso) => Path.GetExtension(percorso).Equals(".dwg", StringComparison.OrdinalIgnoreCase);
+    public static bool EAllegabile(string percorso) => EImmagine(percorso) || EPdf(percorso);
 
     public static Allegato? DaAppunti()
     {
         if (Clipboard.ContainsImage() && Clipboard.GetImage() is { } img) return DaBitmap(img, "Immagine incollata");
         if (Clipboard.ContainsFileDropList())
         {
-            var file = Clipboard.GetFileDropList().Cast<string>().FirstOrDefault(EImmagine);
+            var file = Clipboard.GetFileDropList().Cast<string>().FirstOrDefault(EAllegabile);
             if (file != null) return DaFile(file);
         }
         return null;
