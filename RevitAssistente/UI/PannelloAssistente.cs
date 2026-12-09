@@ -161,18 +161,31 @@ public class PannelloAssistente : UserControl, IDockablePaneProvider
 
     private async Task Invia()
     {
-        var testo = _input.Text.Trim();
-        if (testo.Length == 0 || !_invia.IsEnabled) return;
-        if (!PreparaAgente()) return;
-
-        _input.Clear();
-        Aggiungi("Tu", testo, Brushes.Honeydew);
-        _invia.IsEnabled = false;
-        _ferma.IsEnabled = true;
-        _annulla = new CancellationTokenSource();
+        // Qualunque errore viene mostrato in chat e salvato nel log: niente deve fallire in silenzio.
         try
         {
-            await _agente!.Invia(testo, _annulla.Token);
+            var testo = _input.Text.Trim();
+            if (testo.Length == 0 || !_invia.IsEnabled) return;
+
+            // Mostriamo subito il messaggio, così si vede che l'invio è partito
+            _input.Clear();
+            Aggiungi("Tu", testo, Brushes.Honeydew);
+
+            if (!PreparaAgente()) return;
+
+            _invia.IsEnabled = false;
+            _ferma.IsEnabled = true;
+            _annulla = new CancellationTokenSource();
+            try
+            {
+                await _agente!.Invia(testo, _annulla.Token);
+            }
+            finally
+            {
+                _invia.IsEnabled = true;
+                _ferma.IsEnabled = false;
+                _stato.Text = "";
+            }
         }
         catch (OperationCanceledException)
         {
@@ -180,13 +193,8 @@ public class PannelloAssistente : UserControl, IDockablePaneProvider
         }
         catch (Exception ex)
         {
-            Aggiungi("Errore", ex.Message, Brushes.MistyRose);
-        }
-        finally
-        {
-            _invia.IsEnabled = true;
-            _ferma.IsEnabled = false;
-            _stato.Text = "";
+            var log = RegistroErrori.Scrivi(ex);
+            Aggiungi("Errore", $"{ex.GetType().Name}: {ex.Message}\n\nDettagli salvati in:\n{log}", Brushes.MistyRose);
         }
     }
 }

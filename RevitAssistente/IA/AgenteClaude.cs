@@ -1,132 +1,181 @@
+using System.Net;
+using System.Net.Http;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Anthropic;
-using Anthropic.Models.Beta.Messages;
 using RevitAssistente.Revit;
 using RevitAssistente.Strumenti;
 
 namespace RevitAssistente.IA;
 
 /// <summary>
-/// Motore Claude (Anthropic): manda la conversazione a Claude, esegue in Revit gli strumenti
-/// che chiede e rimanda i risultati finché non ha finito.
+/// Motore Claude (Anthropic), tramite l'API Messages con uso degli strumenti.
+/// Si usa HTTP diretto invece dell'SDK ufficiale perché l'SDK richiede System.Text.Json 10,
+/// mentre Revit 2026 carica la versione 8: le due non convivono nello stesso processo.
 /// </summary>
 public class AgenteClaude : AgenteBase
 {
-    private readonly AnthropicClient _client;
+    private const string Indirizzo = "https://api.anthropic.com/v1/messages";
+
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(10) };
+
     private readonly Configurazione _config;
-    private readonly List<BetaMessageParam> _messaggi = new();
-    private readonly List<BetaToolUnion> _strumenti;
+    private readonly JsonArray _messaggi = new();
+    private readonly JsonArray _strumenti = new();
 
     public override string NomeMotore => $"Claude ({_config.Modello})";
 
     public AgenteClaude(Configurazione config, EsecutoreRevit esecutore) : base(config, esecutore)
     {
         _config = config;
-        _client = new AnthropicClient { ApiKey = config.ApiKey };
-        _strumenti = Registro.Tutti.Select(Definizione).ToList();
+        foreach (var s in Registro.Tutti)
+        {
+            var schema = new JsonObject
+            {
+                ["type"] = "object",
+                ["properties"] = JsonSerializer.SerializeToNode(s.Proprieta),
+            };
+            if (s.Obbligatori.Length > 0)
+                schema["required"] = new JsonArray(s.Obbligatori.Select(o => (JsonNode?)JsonValue.Create(o)).ToArray());
+
+            _strumenti.Add(new JsonObject
+            {
+                ["name"] = s.Nome,
+                ["description"] = DescrizioneStrumento(s),
+                ["input_schema"] = schema,
+            });
+        }
     }
 
     public override void NuovaConversazione() => _messaggi.Clear();
 
-    private static BetaToolUnion Definizione(Strumento s)
-    {
-        var tool = new BetaTool
-        {
-            Name = s.Nome,
-            Description = DescrizioneStrumento(s),
-            InputSchema = new InputSchema
-            {
-                Properties = s.Proprieta.ToDictionary(kv => kv.Key, kv => JsonSerializer.SerializeToElement(kv.Value)),
-                Required = s.Obbligatori,
-            },
-        };
-        return tool;
-    }
-
     public override async Task Invia(string testoUtente, CancellationToken annulla)
     {
-        // Se qualcosa va storto a metà, la conversazione torna a com'era prima di questa domanda,
+        // Se qualcosa va storto a metà, la conversazione torna a com'era prima della domanda,
         // così non restano chiamate a strumenti senza risposta (che l'API rifiuterebbe).
         var inizio = _messaggi.Count;
         try
         {
-            await Ciclo(testoUtente, annulla);
+            if (!await Ciclo(testoUtente, annulla)) Ripristina(inizio);
         }
         catch
         {
-            _messaggi.RemoveRange(inizio, _messaggi.Count - inizio);
+            Ripristina(inizio);
             throw;
         }
     }
 
-    private async Task Ciclo(string testoUtente, CancellationToken annulla)
+    private void Ripristina(int inizio)
     {
-        var inizio = _messaggi.Count;
-        _messaggi.Add(new BetaUserMessageParam { Content = testoUtente });
+        while (_messaggi.Count > inizio) _messaggi.RemoveAt(_messaggi.Count - 1);
+    }
+
+    /// <returns>false se il turno va scartato (rifiuto o risposta troncata).</returns>
+    private async Task<bool> Ciclo(string testoUtente, CancellationToken annulla)
+    {
+        _messaggi.Add(new JsonObject { ["role"] = "user", ["content"] = testoUtente });
 
         for (int giro = 0; giro < MaxGiri; giro++)
         {
             annulla.ThrowIfCancellationRequested();
             Segnala("Sto ragionando...");
 
-            var risposta = await _client.Beta.Messages.Create(new MessageCreateParams
-            {
-                Model = _config.Modello,
-                MaxTokens = 16000,
-                System = Istruzioni,
-                Messages = _messaggi,
-                Tools = _strumenti,
-                OutputConfig = new BetaOutputConfig { Effort = Effort.High },
-                // Se un filtro di sicurezza rifiuta la richiesta per errore, l'API la riprova
-                // automaticamente con il modello di ripiego consigliato.
-                Betas = ["server-side-fallback-2026-07-01"],
-                Fallbacks = new Default(),
-            });
+            var risposta = await Chiama(annulla);
+            var contenuto = risposta["content"] as JsonArray ?? new JsonArray();
 
             // La risposta va rimandata identica nel turno successivo (blocchi di ragionamento compresi)
-            _messaggi.Add(new BetaAssistantMessageParam
-            {
-                Content = risposta.Content.Select(b => new BetaContentBlockParam(b.Json)).ToList()
-            });
+            _messaggi.Add(new JsonObject { ["role"] = "assistant", ["content"] = contenuto.DeepClone() });
 
-            foreach (var blocco in risposta.Content)
+            foreach (var blocco in contenuto.OfType<JsonObject>())
             {
-                if (blocco.TryPickText(out var testo) && !string.IsNullOrWhiteSpace(testo.Text))
-                    Dire(testo.Text);
+                if (blocco["type"]?.ToString() == "text" && blocco["text"]?.ToString() is { } t && !string.IsNullOrWhiteSpace(t))
+                    Dire(t);
             }
 
-            var motivo = risposta.StopReason?.Raw() ?? "";
+            var motivo = risposta["stop_reason"]?.ToString() ?? "";
             if (motivo == "refusal")
             {
                 Dire("La richiesta è stata rifiutata dai filtri di sicurezza del modello. Prova a riformularla.");
-                _messaggi.RemoveRange(inizio, _messaggi.Count - inizio);
-                return;
+                return false;
             }
             if (motivo == "max_tokens")
             {
-                // La risposta troncata può contenere una chiamata a strumento incompleta: annulliamo il turno.
                 Dire("(Risposta interrotta perché troppo lunga. Prova a chiedere una cosa alla volta.)");
-                _messaggi.RemoveRange(inizio, _messaggi.Count - inizio);
-                return;
+                return false;
             }
-            if (motivo != "tool_use") return;
+            if (motivo != "tool_use") return true;
 
-            var risultati = new List<BetaContentBlockParam>();
-            foreach (var blocco in risposta.Content)
+            var risultati = new JsonArray();
+            foreach (var blocco in contenuto.OfType<JsonObject>().Where(b => b["type"]?.ToString() == "tool_use"))
             {
-                if (!blocco.TryPickToolUse(out var chiamata)) continue;
-                var (esito, errore) = await EseguiStrumento(chiamata.Name, JsonSerializer.SerializeToNode(chiamata.Input) as JsonObject ?? new JsonObject(), annulla);
-                risultati.Add(new BetaToolResultBlockParam
+                var nome = blocco["name"]?.ToString() ?? "";
+                var input = blocco["input"]?.DeepClone() as JsonObject ?? new JsonObject();
+                var (esito, errore) = await EseguiStrumento(nome, input, annulla);
+                risultati.Add(new JsonObject
                 {
-                    ToolUseID = chiamata.ID,
-                    Content = esito,
-                    IsError = errore,
+                    ["type"] = "tool_result",
+                    ["tool_use_id"] = blocco["id"]?.ToString(),
+                    ["content"] = esito,
+                    ["is_error"] = errore,
                 });
             }
-            _messaggi.Add(new BetaUserMessageParam { Content = risultati });
+            _messaggi.Add(new JsonObject { ["role"] = "user", ["content"] = risultati });
         }
 
         Dire("Mi sono fermato: troppi passaggi consecutivi. Dimmi se devo continuare.");
+        return true;
+    }
+
+    private async Task<JsonObject> Chiama(CancellationToken annulla)
+    {
+        var corpo = new JsonObject
+        {
+            ["model"] = _config.Modello,
+            ["max_tokens"] = 16000,
+            ["system"] = Istruzioni,
+            ["messages"] = _messaggi.DeepClone(),
+            ["tools"] = _strumenti.DeepClone(),
+            ["output_config"] = new JsonObject { ["effort"] = "high" },
+            // Se un filtro di sicurezza rifiuta per errore, l'API riprova col modello di ripiego consigliato
+            ["fallbacks"] = "default",
+        };
+
+        for (int tentativo = 0; ; tentativo++)
+        {
+            using var richiesta = new HttpRequestMessage(HttpMethod.Post, Indirizzo)
+            {
+                Content = new StringContent(corpo.ToJsonString(), Encoding.UTF8, "application/json"),
+            };
+            richiesta.Headers.Add("x-api-key", _config.ApiKey);
+            richiesta.Headers.Add("anthropic-version", "2023-06-01");
+            richiesta.Headers.Add("anthropic-beta", "server-side-fallback-2026-07-01");
+
+            using var risposta = await Http.SendAsync(richiesta, annulla);
+            var testo = await risposta.Content.ReadAsStringAsync(annulla);
+
+            if (risposta.IsSuccessStatusCode)
+                return JsonNode.Parse(testo) as JsonObject ?? throw new InvalidOperationException("Risposta di Claude non valida.");
+
+            var codice = (int)risposta.StatusCode;
+            if ((codice is 429 or 500 or 529) && tentativo < 2)
+            {
+                Segnala("Servizio occupato, attendo e riprovo...");
+                await Task.Delay(TimeSpan.FromSeconds(15 * (tentativo + 1)), annulla);
+                continue;
+            }
+
+            string dettaglio;
+            try { dettaglio = JsonNode.Parse(testo)?["error"]?["message"]?.ToString() ?? testo; }
+            catch { dettaglio = testo; }
+
+            throw new InvalidOperationException(codice switch
+            {
+                401 => "Chiave Anthropic non valida. Controlla \"api_key\" nel config.json.",
+                402 or 403 => "Account Anthropic senza credito o non autorizzato: " + dettaglio,
+                404 => $"Il modello '{_config.Modello}' non è disponibile. Cambia \"modello\" nel config.json. ({dettaglio})",
+                429 => "Limite di richieste raggiunto. Aspetta un minuto e riprova. " + dettaglio,
+                _ => $"Errore Claude {codice}: {dettaglio}",
+            });
+        }
     }
 }

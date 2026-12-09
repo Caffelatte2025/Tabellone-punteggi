@@ -24,9 +24,8 @@
     <!-- Assembly di riferimento dell'API di Revit 2026 (non vengono copiati: a runtime li fornisce Revit) -->
     <PackageReference Include="Nice3point.Revit.Api.RevitAPI" Version="2026.*" ExcludeAssets="runtime" PrivateAssets="all" />
     <PackageReference Include="Nice3point.Revit.Api.RevitAPIUI" Version="2026.*" ExcludeAssets="runtime" PrivateAssets="all" />
-
-    <!-- SDK ufficiale Anthropic per C# -->
-    <PackageReference Include="Anthropic" Version="13.*" />
+    <!-- Nessun'altra dipendenza: Claude e Gemini si chiamano via HTTP con le librerie di .NET 8.
+         (L'SDK Anthropic richiede System.Text.Json 10, in conflitto con la versione 8 caricata da Revit.) -->
   </ItemGroup>
 
   <!-- Dopo la compilazione copia add-in e manifest nella cartella Addins di Revit 2026 -->
