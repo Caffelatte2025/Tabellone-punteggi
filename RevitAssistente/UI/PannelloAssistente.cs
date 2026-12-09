@@ -1,7 +1,9 @@
 using System.Windows;
 using System.Windows.Controls;
+using Image = System.Windows.Controls.Image;
 using System.Windows.Input;
 using System.Windows.Media;
+using Microsoft.Win32;
 using Autodesk.Revit.UI;
 using RevitAssistente.IA;
 using RevitAssistente.Revit;
@@ -23,6 +25,8 @@ public class PannelloAssistente : UserControl, IDockablePaneProvider
     private readonly Button _invia, _ferma;
     private readonly CheckBox _autoConferma;
     private readonly TextBlock _stato;
+    private readonly List<Allegato> _allegati = new();
+    private readonly WrapPanel _anteprime = new() { Margin = new Thickness(0, 0, 0, 4) };
 
     public PannelloAssistente(EsecutoreRevit esecutore)
     {
@@ -42,7 +46,23 @@ public class PannelloAssistente : UserControl, IDockablePaneProvider
         _input.PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter && Keyboard.Modifiers != ModifierKeys.Shift) { e.Handled = true; _ = Invia(); }
+            else if (e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control && Incolla()) e.Handled = true;
         };
+
+        // Trascina qui immagini dal disco
+        AllowDrop = true;
+        _input.AllowDrop = true;
+        DragEventHandler trascina = (_, e) =>
+        {
+            if (e.Data.GetData(DataFormats.FileDrop) is string[] files)
+            {
+                foreach (var f in files.Where(Immagini.EImmagine)) AggiungiAllegato(() => Immagini.DaFile(f));
+                e.Handled = true;
+            }
+        };
+        Drop += trascina;
+        _input.PreviewDragOver += (_, e) => { e.Effects = DragDropEffects.Copy; e.Handled = true; };
+        _input.PreviewDrop += trascina;
 
         _invia = new Button { Content = "Invia", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 6, 0) };
         _invia.Click += (_, _) => _ = Invia();
@@ -60,6 +80,20 @@ public class PannelloAssistente : UserControl, IDockablePaneProvider
         _autoConferma.Checked += (_, _) => { if (_agente != null) _agente.ConfermaAutomatica = true; };
         _autoConferma.Unchecked += (_, _) => { if (_agente != null) _agente.ConfermaAutomatica = false; };
 
+        var vista = new Button { Content = "📷 Vista Revit", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 6, 0),
+            ToolTip = "Allega un'immagine della vista attiva, così come la vedi" };
+        vista.Click += async (_, _) => await AllegaVista();
+        var immagine = new Button { Content = "🖼 Immagine...", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 6, 0),
+            ToolTip = "Allega uno screenshot o una foto dal disco" };
+        immagine.Click += (_, _) => ScegliImmagini();
+        var incolla = new Button { Content = "📋 Incolla", Padding = new Thickness(8, 3, 8, 3),
+            ToolTip = "Incolla un'immagine copiata (es. Win+Maiusc+S per ritagliare lo schermo). Funziona anche Ctrl+V nella casella." };
+        incolla.Click += (_, _) => { if (!Incolla()) Aggiungi("Assistente", "Negli appunti non c'è un'immagine.", Brushes.WhiteSmoke); };
+        var allega = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 4) };
+        allega.Children.Add(vista);
+        allega.Children.Add(immagine);
+        allega.Children.Add(incolla);
+
         _stato = new TextBlock { Foreground = Brushes.Gray, Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap };
 
         var pulsanti = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
@@ -68,6 +102,8 @@ public class PannelloAssistente : UserControl, IDockablePaneProvider
         pulsanti.Children.Add(nuova);
 
         var basso = new StackPanel { Margin = new Thickness(6) };
+        basso.Children.Add(allega);
+        basso.Children.Add(_anteprime);
         basso.Children.Add(_input);
         basso.Children.Add(pulsanti);
         basso.Children.Add(_autoConferma);
@@ -93,13 +129,19 @@ public class PannelloAssistente : UserControl, IDockablePaneProvider
     }
 
     private void Benvenuto() => Aggiungi("Assistente",
+        $"Assistente IA versione {Aggiornamenti.VersioneCorrente}\n\n" +
         "Ciao! Posso creare abachi e filtri, tavole, materiali, parametri condivisi, compilare parametri, " +
         "esportare il computo e fare modellazione di base (livelli, muri, pavimenti, porte/finestre).\n" +
         "Esempi:\n• Crea un abaco delle porte con famiglia e tipo, livello, larghezza, altezza, raggruppato per tipo con conteggio\n" +
         "• Aggiungi il parametro Codice_WBS a muri e pavimenti e compilalo con 'STR' sui muri strutturali\n" +
-        "• Esporta il computo di muri, pavimenti e porte raggruppato per tipo", Brushes.WhiteSmoke);
+        "• Esporta il computo di muri, pavimenti e porte raggruppato per tipo\n\n" +
+        "Puoi allegare immagini (📷 vista attiva, screenshot, foto) e selezionare elementi in Revit prima di scrivere: " +
+        "l'assistente vede cosa hai selezionato.", Brushes.WhiteSmoke);
 
-    private void Aggiungi(string chi, string testo, Brush sfondo)
+    /// <summary>Messaggio informativo dall'esterno della chat (es. aggiornamenti).</summary>
+    public void Avviso(string testo) => Dispatcher.InvokeAsync(() => Aggiungi("Aggiornamenti", testo, Brushes.LemonChiffon));
+
+    private void Aggiungi(string chi, string testo, Brush sfondo, IReadOnlyList<Allegato>? immagini = null)
     {
         var box = new TextBox
         {
@@ -117,6 +159,13 @@ public class PannelloAssistente : UserControl, IDockablePaneProvider
             Margin = new Thickness(0, 0, 0, 6),
             Child = new StackPanel { Children = { new TextBlock { Text = chi, FontWeight = FontWeights.Bold }, box } },
         };
+        if (immagini is { Count: > 0 } && bordo.Child is StackPanel contenitore)
+        {
+            var riga = new WrapPanel();
+            foreach (var a in immagini)
+                riga.Children.Add(new Image { Source = Immagini.Miniatura(a, 90), Height = 90, Margin = new Thickness(0, 4, 4, 0), ToolTip = a.Nome });
+            contenitore.Children.Add(riga);
+        }
         _messaggi.Children.Add(bordo);
         _scorri.ScrollToEnd();
     }
@@ -165,20 +214,30 @@ public class PannelloAssistente : UserControl, IDockablePaneProvider
         try
         {
             var testo = _input.Text.Trim();
-            if (testo.Length == 0 || !_invia.IsEnabled) return;
+            if ((testo.Length == 0 && _allegati.Count == 0) || !_invia.IsEnabled) return;
+            if (testo.Length == 0) testo = "Guarda l'immagine allegata.";
+            var immagini = _allegati.ToList();
 
             // Mostriamo subito il messaggio, così si vede che l'invio è partito
             _input.Clear();
-            Aggiungi("Tu", testo, Brushes.Honeydew);
+            _allegati.Clear();
+            _anteprime.Children.Clear();
+            Aggiungi("Tu", testo, Brushes.Honeydew, immagini);
 
             if (!PreparaAgente()) return;
+
+            // Vista attiva e selezione corrente: così l'assistente sa a cosa ti riferisci
+            string contesto;
+            try { contesto = await _esecutore.Esegui(ContestoRevit.Descrivi); }
+            catch { contesto = ""; }
+            var testoPerIA = string.IsNullOrEmpty(contesto) ? testo : contesto + "\n\n" + testo;
 
             _invia.IsEnabled = false;
             _ferma.IsEnabled = true;
             _annulla = new CancellationTokenSource();
             try
             {
-                await _agente!.Invia(testo, _annulla.Token);
+                await _agente!.Invia(testoPerIA, immagini, _annulla.Token);
             }
             finally
             {
@@ -195,6 +254,78 @@ public class PannelloAssistente : UserControl, IDockablePaneProvider
         {
             var log = RegistroErrori.Scrivi(ex);
             Aggiungi("Errore", $"{ex.GetType().Name}: {ex.Message}\n\nDettagli salvati in:\n{log}", Brushes.MistyRose);
+        }
+    }
+
+    // ---------- Allegati ----------
+
+    private void AggiungiAllegato(Func<Allegato> crea)
+    {
+        try
+        {
+            var a = crea();
+            _allegati.Add(a);
+            var pannello = new Grid { Margin = new Thickness(0, 0, 4, 0) };
+            pannello.Children.Add(new Image { Source = Immagini.Miniatura(a), Height = 60, ToolTip = a.Nome });
+            var togli = new Button
+            {
+                Content = "✕", Width = 18, Height = 18, Padding = new Thickness(0), FontSize = 10,
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+                ToolTip = "Togli questa immagine",
+            };
+            togli.Click += (_, _) => { _allegati.Remove(a); _anteprime.Children.Remove(pannello); };
+            pannello.Children.Add(togli);
+            _anteprime.Children.Add(pannello);
+        }
+        catch (Exception ex)
+        {
+            Aggiungi("Errore", "Immagine non valida: " + ex.Message, Brushes.MistyRose);
+        }
+    }
+
+    private bool Incolla()
+    {
+        try
+        {
+            var a = Immagini.DaAppunti();
+            if (a == null) return false;
+            AggiungiAllegato(() => a);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Aggiungi("Errore", "Impossibile leggere l'immagine dagli appunti: " + ex.Message, Brushes.MistyRose);
+            return true;
+        }
+    }
+
+    private void ScegliImmagini()
+    {
+        var dlg = new OpenFileDialog
+        {
+            Title = "Scegli una o più immagini",
+            Filter = "Immagini|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff",
+            Multiselect = true,
+        };
+        if (dlg.ShowDialog() == true)
+            foreach (var f in dlg.FileNames) AggiungiAllegato(() => Immagini.DaFile(f));
+    }
+
+    private async Task AllegaVista()
+    {
+        try
+        {
+            _stato.Text = "Esporto la vista attiva...";
+            var (png, nome) = await _esecutore.Esegui(app => ContestoRevit.EsportaVistaAttiva(app));
+            AggiungiAllegato(() => Immagini.DaByte(png, "Vista: " + nome));
+        }
+        catch (Exception ex)
+        {
+            Aggiungi("Errore", "Impossibile esportare la vista: " + ex.Message, Brushes.MistyRose);
+        }
+        finally
+        {
+            _stato.Text = "";
         }
     }
 }

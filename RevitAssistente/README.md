@@ -6,7 +6,7 @@ Ogni modifica al modello:
 - viene **mostrata prima** in una finestra di conferma, con il numero di elementi coinvolti;
 - finisce in **una singola voce di Annulla** ("Assistente IA: ..."), quindi si annulla con Ctrl+Z.
 
-## Cosa sa fare (versione 1)
+## Cosa sa fare
 
 | Area | Strumento | Esempio di richiesta |
 |---|---|---|
@@ -45,7 +45,8 @@ Puoi scegliere fra due motori nel file `%AppData%\RevitAssistente\config.json`, 
   "api_key": "",
   "modello": "claude-opus-5-5",
 
-  "conferma_automatica": false
+  "conferma_automatica": false,
+  "aggiornamenti_automatici": true
 }
 ```
 
@@ -53,7 +54,23 @@ Puoi scegliere fra due motori nel file `%AppData%\RevitAssistente\config.json`, 
 - `modello_gemini`: se Google ritira il modello, la chat te lo segnala; metti il nome di un modello attuale (lo trovi in AI Studio).
 - `modello` (Claude): `claude-opus-5-5` è il più capace, `claude-sonnet-5-5` costa circa la metà.
 - `conferma_automatica`: se `true`, le modifiche partono senza chiedere conferma. Sconsigliato, almeno all'inizio.
+- `aggiornamenti_automatici`: se `false`, il plugin non controlla più le nuove versioni.
 - In alternativa al file, le chiavi possono stare nelle variabili d'ambiente `GEMINI_API_KEY` e `ANTHROPIC_API_KEY`.
+
+## Immagini e selezione
+
+- **📷 Vista Revit**: allega un'immagine della vista attiva, esattamente come la vedi (zoom compreso).
+- **🖼 Immagine...**: allega screenshot o foto dal disco. Si possono anche trascinare i file nella casella di testo.
+- **📋 Incolla** (o Ctrl+V nella casella): incolla un'immagine copiata, per esempio un ritaglio fatto con Win+Maiusc+S.
+- **Selezione**: a ogni messaggio l'assistente riceve la vista attiva e l'elenco degli elementi selezionati in Revit. Seleziona quello che ti interessa e scrivi "questi muri...", "le porte selezionate...".
+
+Le immagini servono all'assistente per capire di cosa parli. Prima di modificare, individua comunque gli elementi veri con gli strumenti.
+
+## Aggiornamenti automatici
+
+A ogni avvio di Revit il plugin controlla se su GitHub c'è una versione nuova e, se c'è, la scarica. La chat ti avvisa. L'installazione parte alla chiusura di Revit, perché mentre Revit è aperto i file del plugin sono bloccati: alla riapertura trovi la versione nuova. Il numero di versione è scritto nel messaggio di benvenuto della chat.
+
+Se qualcosa va storto, guarda `%AppData%\RevitAssistente\aggiornamento\installazione.log`. Puoi sempre reinstallare a mano con `installa.bat`.
 
 ## Note importanti
 
@@ -90,5 +107,8 @@ IA/AgenteBase.cs            parte comune: istruzioni, esecuzione strumenti, conf
 IA/AgenteGemini.cs          motore Gemini (API REST di Google)
 IA/AgenteClaude.cs          motore Claude (API Messages di Anthropic via HTTP)
 IA/Configurazione.cs        motore, chiavi API e modelli
-UI/PannelloAssistente.cs    chat
+UI/PannelloAssistente.cs    chat, allegati immagine
+UI/Immagini.cs              ridimensionamento e appunti
+Revit/ContestoRevit.cs      vista attiva, selezione, esportazione immagine della vista
+Aggiornamenti.cs            controllo, download e installazione delle nuove versioni
 ```

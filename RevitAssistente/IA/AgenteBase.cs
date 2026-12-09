@@ -29,6 +29,12 @@ public abstract class AgenteBase
         - Se una richiesta non è realizzabile con gli strumenti disponibili, dillo chiaramente e spiega come farla a mano in Revit.
         - Per il computo, esporta le quantità e, se l'utente lo chiede, proponi l'abbinamento alle voci di prezzario
           indicando che i prezzi vanno verificati sul prezzario regionale di riferimento.
+        - L'utente può allegare immagini (screenshot di Revit, viste esportate, foto, schizzi). Usale per capire
+          di quale parte del progetto parla, poi individua gli elementi reali con gli strumenti prima di modificarli.
+          Non dedurre id o nomi esatti dall'immagine: verificali.
+        - Ogni messaggio può iniziare con [Contesto Revit], che riporta la vista attiva e gli elementi selezionati.
+          Quando l'utente dice "questi", "quelli selezionati", "questo muro" ecc. si riferisce alla selezione:
+          usa quegli id (ids) negli strumenti.
         - Rispondi in italiano, in modo breve e concreto. Alla fine riassumi cosa hai fatto e cosa resta da verificare.
         """;
 
@@ -50,7 +56,7 @@ public abstract class AgenteBase
 
     /// <summary>Nome del motore, mostrato all'utente.</summary>
     public abstract string NomeMotore { get; }
-    public abstract Task Invia(string testoUtente, CancellationToken annulla);
+    public abstract Task Invia(string testoUtente, IReadOnlyList<Allegato> immagini, CancellationToken annulla);
     public abstract void NuovaConversazione();
 
     protected void Dire(string testo) => Risposta?.Invoke(testo);

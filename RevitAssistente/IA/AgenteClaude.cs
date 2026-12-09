@@ -49,14 +49,14 @@ public class AgenteClaude : AgenteBase
 
     public override void NuovaConversazione() => _messaggi.Clear();
 
-    public override async Task Invia(string testoUtente, CancellationToken annulla)
+    public override async Task Invia(string testoUtente, IReadOnlyList<Allegato> immagini, CancellationToken annulla)
     {
         // Se qualcosa va storto a metà, la conversazione torna a com'era prima della domanda,
         // così non restano chiamate a strumenti senza risposta (che l'API rifiuterebbe).
         var inizio = _messaggi.Count;
         try
         {
-            if (!await Ciclo(testoUtente, annulla)) Ripristina(inizio);
+            if (!await Ciclo(testoUtente, immagini, annulla)) Ripristina(inizio);
         }
         catch
         {
@@ -71,9 +71,17 @@ public class AgenteClaude : AgenteBase
     }
 
     /// <returns>false se il turno va scartato (rifiuto o risposta troncata).</returns>
-    private async Task<bool> Ciclo(string testoUtente, CancellationToken annulla)
+    private async Task<bool> Ciclo(string testoUtente, IReadOnlyList<Allegato> immagini, CancellationToken annulla)
     {
-        _messaggi.Add(new JsonObject { ["role"] = "user", ["content"] = testoUtente });
+        var contenutoUtente = new JsonArray();
+        foreach (var img in immagini)
+            contenutoUtente.Add(new JsonObject
+            {
+                ["type"] = "image",
+                ["source"] = new JsonObject { ["type"] = "base64", ["media_type"] = img.TipoMime, ["data"] = img.Base64 },
+            });
+        contenutoUtente.Add(new JsonObject { ["type"] = "text", ["text"] = testoUtente });
+        _messaggi.Add(new JsonObject { ["role"] = "user", ["content"] = contenutoUtente });
 
         for (int giro = 0; giro < MaxGiri; giro++)
         {

@@ -37,8 +37,36 @@ public class App : IExternalApplication
         };
         pannelloRibbon.AddItem(dati);
 
+        ControllaAggiornamenti();
         return Result.Succeeded;
     }
 
-    public Result OnShutdown(UIControlledApplication app) => Result.Succeeded;
+    public Result OnShutdown(UIControlledApplication app)
+    {
+        try { Aggiornamenti.InstallaAllaChiusura(); }
+        catch (Exception ex) { IA.RegistroErrori.Scrivi(ex); }
+        return Result.Succeeded;
+    }
+
+    /// <summary>In background, senza rallentare l'avvio di Revit. Gli errori di rete vengono solo registrati.</summary>
+    private static void ControllaAggiornamenti()
+    {
+        bool attivi;
+        try { attivi = IA.Configurazione.Carica().AggiornamentiAutomatici; }
+        catch { attivi = true; }
+        if (!attivi) return;
+
+        Task.Run(async () =>
+        {
+            try
+            {
+                var messaggio = await Aggiornamenti.ControllaAsync();
+                if (messaggio != null) Pannello.Avviso(messaggio);
+            }
+            catch (Exception ex)
+            {
+                IA.RegistroErrori.Scrivi(new InvalidOperationException("Controllo aggiornamenti non riuscito", ex));
+            }
+        });
+    }
 }

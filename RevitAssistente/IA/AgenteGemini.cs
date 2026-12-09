@@ -51,13 +51,13 @@ public class AgenteGemini : AgenteBase
 
     public override void NuovaConversazione() => _contenuti.Clear();
 
-    public override async Task Invia(string testoUtente, CancellationToken annulla)
+    public override async Task Invia(string testoUtente, IReadOnlyList<Allegato> immagini, CancellationToken annulla)
     {
         // In caso di errore la conversazione torna com'era prima della domanda
         var inizio = _contenuti.Count;
         try
         {
-            await Ciclo(testoUtente, annulla);
+            await Ciclo(testoUtente, immagini, annulla);
         }
         catch
         {
@@ -66,13 +66,13 @@ public class AgenteGemini : AgenteBase
         }
     }
 
-    private async Task Ciclo(string testoUtente, CancellationToken annulla)
+    private async Task Ciclo(string testoUtente, IReadOnlyList<Allegato> immagini, CancellationToken annulla)
     {
-        _contenuti.Add(new JsonObject
-        {
-            ["role"] = "user",
-            ["parts"] = new JsonArray(new JsonObject { ["text"] = testoUtente }),
-        });
+        var parti = new JsonArray();
+        foreach (var img in immagini)
+            parti.Add(new JsonObject { ["inlineData"] = new JsonObject { ["mimeType"] = img.TipoMime, ["data"] = img.Base64 } });
+        parti.Add(new JsonObject { ["text"] = testoUtente });
+        _contenuti.Add(new JsonObject { ["role"] = "user", ["parts"] = parti });
 
         for (int giro = 0; giro < MaxGiri; giro++)
         {
@@ -91,7 +91,7 @@ public class AgenteGemini : AgenteBase
 
             var motivo = candidato["finishReason"]?.ToString() ?? "";
             var contenuto = candidato["content"] as JsonObject;
-            var parti = contenuto?["parts"] as JsonArray ?? new JsonArray();
+            var partiRisposta = contenuto?["parts"] as JsonArray ?? new JsonArray();
 
             // Il contenuto del modello va rimandato così com'è (contiene anche le "firme" del ragionamento)
             if (contenuto != null)
@@ -101,7 +101,7 @@ public class AgenteGemini : AgenteBase
             }
 
             var chiamate = new List<JsonObject>();
-            foreach (var parte in parti.OfType<JsonObject>())
+            foreach (var parte in partiRisposta.OfType<JsonObject>())
             {
                 if (parte["thought"]?.GetValue<bool>() == true) continue;
                 if (parte["text"] is JsonNode t && !string.IsNullOrWhiteSpace(t.ToString())) Dire(t.ToString());
@@ -113,7 +113,7 @@ public class AgenteGemini : AgenteBase
                 if (motivo == "MAX_TOKENS") Dire("(Risposta interrotta perché troppo lunga. Prova a chiedere una cosa alla volta.)");
                 else if (motivo is "SAFETY" or "PROHIBITED_CONTENT" or "BLOCKLIST" or "RECITATION")
                     Dire($"Gemini ha interrotto la risposta ({motivo}). Prova a riformulare la richiesta.");
-                else if (contenuto == null || parti.Count == 0)
+                else if (contenuto == null || partiRisposta.Count == 0)
                     Dire($"Gemini non ha risposto (motivo: {motivo}). Riprova.");
                 return;
             }

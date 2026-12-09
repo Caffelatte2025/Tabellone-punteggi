@@ -24,6 +24,7 @@ public class Configurazione
     public string ModelloGemini { get; set; } = "gemini-3.5-flash-lite";
 
     public bool ConfermaAutomatica { get; set; }
+    public bool AggiornamentiAutomatici { get; set; } = true;
 
     public bool UsaGemini => !string.Equals(Motore, "claude", StringComparison.OrdinalIgnoreCase);
     public string? ChiaveAttiva => UsaGemini ? GeminiApiKey : ApiKey;
@@ -50,6 +51,7 @@ public class Configurazione
             c.GeminiApiKey = Leggi("gemini_api_key");
             c.ModelloGemini = Leggi("modello_gemini") ?? c.ModelloGemini;
             if (r.TryGetProperty("conferma_automatica", out var a)) c.ConfermaAutomatica = a.ValueKind == JsonValueKind.True;
+            if (r.TryGetProperty("aggiornamenti_automatici", out var ag)) c.AggiornamentiAutomatici = ag.ValueKind != JsonValueKind.False;
         }
         c.ApiKey ??= Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY");
         c.GeminiApiKey ??= Environment.GetEnvironmentVariable("GEMINI_API_KEY");
@@ -71,7 +73,8 @@ public class Configurazione
               "api_key": "",
               "modello": "claude-opus-5-5",
 
-              "conferma_automatica": false
+              "conferma_automatica": false,
+              "aggiornamenti_automatici": true
             }
             """);
     }

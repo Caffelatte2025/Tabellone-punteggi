@@ -10,7 +10,7 @@ namespace RevitAssistente.Revit;
 /// </summary>
 public class EsecutoreRevit : IExternalEventHandler
 {
-    private readonly ConcurrentQueue<(Func<UIApplication, string> lavoro, TaskCompletionSource<string> esito)> _coda = new();
+    private readonly ConcurrentQueue<Action<UIApplication>> _coda = new();
     private readonly ExternalEvent _evento;
 
     public EsecutoreRevit()
@@ -18,27 +18,21 @@ public class EsecutoreRevit : IExternalEventHandler
         _evento = ExternalEvent.Create(this);
     }
 
-    public Task<string> Esegui(Func<UIApplication, string> lavoro)
+    public Task<T> Esegui<T>(Func<UIApplication, T> lavoro)
     {
-        var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _coda.Enqueue((lavoro, tcs));
+        var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _coda.Enqueue(app =>
+        {
+            try { tcs.SetResult(lavoro(app)); }
+            catch (Exception ex) { tcs.SetException(ex); }
+        });
         _evento.Raise();
         return tcs.Task;
     }
 
     public void Execute(UIApplication app)
     {
-        while (_coda.TryDequeue(out var voce))
-        {
-            try
-            {
-                voce.esito.SetResult(voce.lavoro(app));
-            }
-            catch (Exception ex)
-            {
-                voce.esito.SetException(ex);
-            }
-        }
+        while (_coda.TryDequeue(out var lavoro)) lavoro(app);
     }
 
     public string GetName() => "Assistente IA - esecuzione operazioni";

@@ -7,9 +7,14 @@ on:
       - ".github/workflows/revit-assistente.yml"
   workflow_dispatch:
 
+permissions:
+  contents: write   # serve per pubblicare la release da cui il plugin si aggiorna da solo
+
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      VERSIONE: 1.0.${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
 
@@ -18,7 +23,7 @@ jobs:
           dotnet-version: "8.0.x"
 
       - name: Compila
-        run: dotnet build RevitAssistente/RevitAssistente.csproj -c Release
+        run: dotnet build RevitAssistente/RevitAssistente.csproj -c Release -p:Version=${{ env.VERSIONE }}
 
       - name: Prepara pacchetto
         shell: pwsh
@@ -29,8 +34,24 @@ jobs:
           Copy-Item "RevitAssistente/RevitAssistente.addin" "$out/"
           Copy-Item "RevitAssistente/installa.bat" "$out/"
           Copy-Item "RevitAssistente/README.md" "$out/LEGGIMI.md"
+          Compress-Archive -Path "$out/*" -DestinationPath "AssistenteIA-Revit2026.zip" -Force
 
       - uses: actions/upload-artifact@v4
         with:
           name: AssistenteIA-Revit2026
           path: pacchetto/
+
+      - name: Pubblica release (aggiornamento automatico)
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTE: ${{ github.event.head_commit.message }}
+        run: |
+          $nota = if ($env:NOTE) { ($env:NOTE -split "`n")[0] } else { "Nuova versione" }
+          $nota | Out-File -Encoding utf8 note.txt
+          gh release create "assistente-v$env:VERSIONE" "AssistenteIA-Revit2026.zip" `
+            --target "${{ github.sha }}" `
+            --title "Assistente IA $env:VERSIONE" `
+            --notes-file note.txt `
+            --latest=false
